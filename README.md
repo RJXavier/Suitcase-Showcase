@@ -1,8 +1,8 @@
-# A portfolio in a suitcase
+# Suitcase Showcase
 
-A suitcase lies on a bed, made like a miniature on a film set. Open it, and everything packed inside is a part of the portfolio.
+Inspired by stop motion, clay and miniature animation movies by studios like Laika, this showcase was designed in Blender and coded in TypeScript and three.js for deployment in Vercel. What was initially a showcase for myself turned into a side project when I thought this might be too distracting for recruiters in Tech. I finally managed to finish and polish it enough to put this up here. There are still a few graphical and optimization kinks to be ironed out.
 
-![The closed suitcase on the bed](docs/closed.jpg)
+![A closed suitcase ready for travel](docs/closed.jpg)
 
 ![The suitcase open, with everything packed in it](docs/open.jpg)
 
