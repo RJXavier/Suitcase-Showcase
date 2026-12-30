@@ -76,6 +76,8 @@ Some words are part of a picture, so those pictures need replacing too:
 | `public/library/*.webp` | The project covers, named after each project's `id` |
 | `public/resume.pdf` | The résumé |
 
+Phones get smaller copies of what is in `public/case`. After changing a picture there, run `npm run small` to make them again. Browsers keep pictures for a day, so give a changed one a refresh to see it.
+
 ## How it is built
 
 Next.js, React, TypeScript and three.js.
@@ -84,6 +86,7 @@ Next.js, React, TypeScript and three.js.
 |---|---|
 | `components/case/Case.tsx` | The page: real buttons and links over the 3D picture, and what each address opens |
 | `components/case/engine.ts` | The 3D scene, the camera, and everything that moves |
+| `components/case/pictures.ts` | Loads the pictures, and picks the small ones for phones |
 | `components/case/film.ts` | Cloth, wood, leather and paint, and the lens it is all seen through |
 | `components/case/book.ts` | How pages turn. `passport.ts`, `notebook.ts` and `paper.ts` are built on it |
 | `components/case/card.ts`, `tag.ts`, `pad.ts` | The ID card, the luggage tag and the controller |

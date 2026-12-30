@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { CURVES, GROUPS, SCORES, type Notes, type Paper } from "@/lib/papers";
 import { makeBook, redrawn, type Held, type Mark } from "./book";
+import type { Picture } from "./pictures";
 
 type Pen = CanvasRenderingContext2D;
 type Pt = [number, number];
@@ -83,7 +84,7 @@ export function makePaper(it: Paper, art: THREE.Texture[], still: () => boolean)
 
   /** Puts fresh ink on a printed page. */
   function onto(t: THREE.Texture): Paint {
-    const print = t.image as HTMLImageElement | undefined, canvas = document.createElement("canvas");
+    const print = t.image as Picture | undefined, canvas = document.createElement("canvas");
     canvas.width = print?.width || 1224;
     canvas.height = print?.height || 1584;
     const c = canvas.getContext("2d")!;

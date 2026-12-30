@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { redrawn, type Held, type Mark } from "./book";
 import { AWARDS, CERTIFICATES, ID } from "@/lib/badges";
 import { PROFILE } from "@/lib/portfolio";
+import { getPicture, type Picture } from "./pictures";
 
 const W = 332, H = 455, U = 0.072 / W, CARD = { x: 17, y: 17, w: 298, h: 421 }, SHARP = 4;
 const PAPER = "#fff8e6", INK = "#0b2560", RED = "#b33a24", SKY = "#a9bcc0", QUIET = "#25325a";
@@ -44,7 +45,6 @@ function rounded(w: number, h: number, r: number) {
   const s = new THREE.Shape(), x = w / 2, y = h / 2;
   return s.moveTo(-x + r, -y).lineTo(x - r, -y).absarc(x - r, -y + r, r, -Math.PI / 2, 0, false).lineTo(x, y - r).absarc(x - r, y - r, r, 0, Math.PI / 2, false).lineTo(-x + r, y).absarc(-x + r, y - r, r, Math.PI / 2, Math.PI, false).lineTo(-x, -y + r).absarc(-x + r, -y + r, r, Math.PI, Math.PI * 1.5, false);
 }
-const picture = (src: string) => new Promise<HTMLImageElement | null>((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 
 export function makeCard(onDraw: () => void): IdCard {
   const css = getComputedStyle(document.documentElement), say = css.getPropertyValue("--say") || "sans-serif", big = css.getPropertyValue("--big") || "serif";
@@ -60,7 +60,7 @@ export function makeCard(onDraw: () => void): IdCard {
     return { c, map, m };
   };
   const front = sheet(CARD.w, CARD.h), back = sheet(CARD.w, CARD.h);
-  let face: HTMLImageElement | null = null;
+  let face: Picture | null = null;
 
   /* ---------------- drawing ---------------- */
   type Pen = CanvasRenderingContext2D;
@@ -174,7 +174,7 @@ export function makeCard(onDraw: () => void): IdCard {
   const lid = build(true), mine = build(false);
 
   const ready = Promise.all([
-    picture("/case/john.webp").then((i) => { face = i; }),
+    getPicture("john.webp").then((i) => { face = i; }),
     ...[`700 20px ${say.split(",")[0]}`, `500 20px ${say.split(",")[0]}`, `400 20px ${big.split(",")[0]}`].map((f) => document.fonts.load(f)),
   ]).then(() => { inkFront(); inkBack(); onDraw(); }, () => {});
   inkFront();

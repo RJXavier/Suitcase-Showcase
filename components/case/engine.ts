@@ -18,6 +18,7 @@ import { TAG_SIZE, makeTag } from "./tag";
 import { makeNotebook } from "./notebook";
 import { makePassport } from "./passport";
 import { HEAD, OPEN, isTall, layout } from "./layout";
+import { getPicture } from "./pictures";
 import { GROUND, aged, dress, keepable, makeLens, type Dress, type Stuff } from "./film";
 
 export type Stage = "closed" | "opening" | "closing" | "open" | "nearing" | "near" | "lifting" | "screen" | "reading" | "returning";
@@ -70,6 +71,8 @@ const LID_W = 0.374, SCREEN = { x: 0.1772, z0: 0.0125, z1: 0.216, y: -0.0021, ro
 const FOLDER = { at: [0, 0.14, -0.082], shift: 0.052, step: 0.0032, open: 163 }; // the papers' folder: the middle of the bundle in it, how far the outer two stick out, one paper's thickness, and how far its front swings down
 const ROW = { z: -0.0587, w: 0.396, d: 0.168 }; // the papers laid out side by side, in the lid
 const SUN = 8.5;
+/** How bright each picture of soft light is at its brightest. */
+const LIGHT: Record<string, number> = { "lid-light1": 0.9175, "base-light0": 0.8052, "base-light1": 0.8018, "items-light1": 0.832, "room-soft": 0.4971, "room-wood": 2.6, "room-floor": 0.8581 };
 const WINDOW = { x: 0.78, y: 0.62, away: 1.25 }; // half its size, and how far it is from the bed
 const OPEN_ANGLE = 108; // degrees between keyboard and screen
 const rad = THREE.MathUtils.degToRad;
@@ -103,6 +106,7 @@ export async function createCase(o: Options): Promise<Engine> {
   let backdrop = false; // the room behind whatever is in your hands is drawn and still right
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" }) /* the picture behind the lens is the smooth one */;
   renderer.toneMapping = THREE.NoToneMapping; // the lens does that
+  renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production"; // asking holds everything up while it answers
   renderer.setClearColor(GROUND, 0);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -116,14 +120,20 @@ export async function createCase(o: Options): Promise<Engine> {
   const sky = (scene.environment = studio(renderer));
 
   /* ---------------- pictures and materials ---------------- */
-  const tl = new THREE.TextureLoader();
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const pics: THREE.Texture[] = [];
+  const pics: THREE.Texture[] = [], waits: Promise<unknown>[] = [], sent = new Set<THREE.Texture>();
   const had = new Map<string, THREE.Texture>();
   const pic = (file: string, data = false) => {
     const old = had.get(file);
     if (old) return old;
-    const t = tl.load(`/case/${file}`, () => draw());
+    const t = new THREE.Texture();
+    waits.push(getPicture(file).then((got) => {
+      if (!got || dead) return;
+      t.image = got;
+      t.needsUpdate = true;
+      if ("close" in got) t.onUpdate = () => { t.onUpdate = () => {}; got.close(); }; // the graphics card has its own copy now
+      draw();
+    }));
     pics.push(t);
     had.set(file, t);
     t.flipY = false;
@@ -132,19 +142,18 @@ export async function createCase(o: Options): Promise<Engine> {
     return t;
   };
   const filmStock = pic("lut.png", true);
-  filmStock.flipY = true;
   filmStock.generateMipmaps = false;
   filmStock.minFilter = THREE.LinearFilter;
   filmStock.anisotropy = 1;
-  const light = await fetch("/case/light.json").then((r) => r.json() as Promise<Record<string, number>>);
   const shared = { glow: { value: 0 }, held: { value: 0 } };
   const keep = { rest: { value: 1 }, papers: { value: 1 } }; // what stays clean of dots when you look closer
-  const tiles = Object.fromEntries((["cloth", "knit", "wool", "leather", "wood", "paint"] as const).map((k) => {
+  const tiles = {} as Record<Stuff, THREE.Texture>; // each one is loaded when something is first made of it
+  for (const k of ["wool", "leather", "paint"] as const) Object.defineProperty(tiles, k, { get() {
     const t = pic(`t-${k}.webp`, true);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 2; // three of these for every point: more is not seen, and slow on a small graphics chip
-    return [k, t];
-  })) as Record<Stuff, THREE.Texture>;
+    return t;
+  } });
 
   // red and green are the slope, blue is how rough it is
   const SLOPE = THREE.ShaderChunk.normal_fragment_maps.replace("vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;", "vec3 mapS=texture2D(normalMap,vNormalMapUv).xyz;vec3 mapN=vec3(mapS.xy*2.-1.,0.);mapN.z=sqrt(max(.05,1.-dot(mapN.xy,mapN.xy)));roughnessFactor=clamp(mapS.z,.2,1.);");
@@ -152,9 +161,9 @@ export async function createCase(o: Options): Promise<Engine> {
 
   /** Colour, threads and soft light from pictures. `away` is the light with the laptop out of the case. */
   function baked(name: string, away = false) {
-    const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.89, 0.8), map: pic(`${name}-color.webp`), normalMap: pic(`${name}-normal.webp`, true), normalScale: new THREE.Vector2(1, -1), roughness: 0.68, lightMap: pic(`${name}-light1.webp`), lightMapIntensity: Math.PI * light[`${name}-light1`], side: name === "items" ? THREE.DoubleSide : THREE.FrontSide, shadowSide: THREE.DoubleSide });
+    const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.89, 0.8), map: pic(`${name}-color.webp`), normalMap: pic(`${name}-normal.webp`, true), normalScale: new THREE.Vector2(1, -1), roughness: 0.68, lightMap: pic(`${name}-light1.webp`), lightMapIntensity: Math.PI * LIGHT[`${name}-light1`], side: name === "items" ? THREE.DoubleSide : THREE.FrontSide, shadowSide: THREE.DoubleSide });
     const second = away ? pic(`${name}-light0.webp`) : null;
-    const k = away ? light[`${name}-light0`] / light[`${name}-light1`] : 1;
+    const k = away ? LIGHT[`${name}-light0`] / LIGHT[`${name}-light1`] : 1;
     m.onBeforeCompile = (s) => {
       s.uniforms.uGlow = shared.glow;
       s.uniforms.uHeld = shared.held;
@@ -179,7 +188,7 @@ export async function createCase(o: Options): Promise<Engine> {
   }
   /** The bed and its room: everything but the sun is painted on. The case's own shade is added here. */
   function soften(name: string) {
-    const lit = `room-${name}`, m = skinned(lit, { envMapIntensity: 0.7, lightMap: pic(`${lit}-light.webp`), lightMapIntensity: Math.PI * light[lit] });
+    const lit = `room-${name}`, m = skinned(lit, { envMapIntensity: 0.7, lightMap: pic(`${lit}-light.webp`), lightMapIntensity: Math.PI * LIGHT[lit] });
     m.onBeforeCompile = (s) => {
       s.uniforms.uHalf = { value: halves };
       s.uniforms.uSoft = { value: soft };
@@ -224,10 +233,10 @@ export async function createCase(o: Options): Promise<Engine> {
     pad: () => make("#16305c", "paint", 0.5, { fine: 2.4, depth: 0.06, tone: 0.25 }), // the touchpad, smooth like the rest of the laptop
     lidart: () => make("#ffffff", "paint", 0.5, { tone: 0, fine: 2.4, depth: 0.05 }, { map: pic("laptop-lid.webp") }),
     hot: () => make("#c9592a", "leather", 0.5, { fine: 3.4, depth: 0.1, tone: 0.2 }), // the three little lights
-    keys: () => keyMat,
+    keys: () => { keyMat.emissiveMap = pic("keys.webp"); return keyMat; },
     screen: () => screenMat,
   };
-  const keyMat = plain("#16224a", 0.6, 0, { vertexColors: true, emissive: "#ffffff", emissiveMap: pic("keys.webp"), emissiveIntensity: 0 });
+  const keyMat = plain("#16224a", 0.6, 0, { vertexColors: true, emissive: "#ffffff", emissiveIntensity: 0 });
   const keyA = { value: new THREE.Color("#ffd23c") }, keyB = { value: new THREE.Color("#3ddc84") };
   keyMat.onBeforeCompile = (s) => {
     s.uniforms.uA = keyA;
@@ -282,10 +291,12 @@ export async function createCase(o: Options): Promise<Engine> {
   scene.add(sun, sun.target, lamp, lamp.target);
 
   /* ---------------- loading: the closed case first ---------------- */
-  const inside = Promise.all(["base", "lid", "items", "laptop", "hand"].map(load));
+  let seen = () => {};
+  const shown = new Promise<void>((ok) => (seen = ok)); // the first picture is up
+  if (o.startOpen) seen();
+  const inside = shown.then(() => Promise.all(["base", "lid", "items", "laptop", "hand"].map(load))); // so what you can't see yet doesn't hold up what you can
   inside.catch(() => {}); // open() says so, once it matters
   await Promise.all(["shell", "room-soft", "room-wood", "room-floor", "extras"].map(load));
-  if (o.startOpen) await inside;
 
   for (const n in parts) if (n.startsWith("bed-")) bed.add(parts[n]);
   for (const n of ["bed-wall", "bed-floor"]) parts[n]?.traverse((m) => { // pulled out sideways past the edge of an ordinary screen, so a very wide one doesn't see where they end
@@ -583,7 +594,7 @@ export async function createCase(o: Options): Promise<Engine> {
       let done = () => {};
       const ready = new Promise<void>((ok) => (done = ok));
       const t = new THREE.Texture();
-      const load = () => tl.load(`/case/${f}.webp`, (got) => { t.image = got.image; t.needsUpdate = true; if (!dead) renderer.initTexture(t); done(); }, undefined, () => done());
+      const load = () => getPicture(`${f}.webp`).then((got) => { if (got && !dead) { t.image = got; t.needsUpdate = true; renderer.initTexture(t); } done(); });
       t.flipY = false;
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = aniso;
@@ -909,6 +920,7 @@ export async function createCase(o: Options): Promise<Engine> {
     packed("pad", pad.group.clone());
     for (const n of ["notebook", "pad", "passport", "phone"]) base.add(parts[n]); // the phone is only there to look at
     card = handled(makeCard(() => { backdrop = false; draw(); }), [0.06, 0.085]);
+    waits.push(card.ready);
     lidIn.add(parts.window, parts.folderBack, parts.folderFront);
     for (const n of ["folderBack", "folderFront"]) parts[n].position.x -= BASE_X; // they are modelled in the middle
     const label = new THREE.Mesh(new THREE.PlaneGeometry(0.158, 0.0702).rotateX(-Math.PI / 2), keepable(plain("#fff4de", 0.8, 0, { map: pic("r-folder.webp"), envMap: sky }), keep.rest)); // what it says on the front
@@ -954,12 +966,17 @@ export async function createCase(o: Options): Promise<Engine> {
   laptop.visible = false;
   inside.then(() => { if (dead) return; moveIn(); laptop.visible = swing > 0; warm(); draw(); return ahead(); }).catch(() => {});
 
+  /** Waits for every picture asked for so far, and hands them to the graphics card one at a time. */
+  async function prepare() {
+    for (let n = -1; n !== waits.length; ) { n = waits.length; await Promise.all(waits); }
+    for (const t of pics) { if (dead) return; if (!t.image || sent.has(t)) continue; sent.add(t); renderer.initTexture(t); if (live) await rest(); }
+    await warmed();
+  }
   /** Hands the graphics card everything inside the case before it is needed, so the lid opens without a hitch. */
   async function ahead() {
     /** Waits for a quiet moment, and says whether there is no point any more. */
     const busy = async () => { while (!dead && swing <= 0 && (frame || tweens.size)) await rest(); return dead || swing > 0; };
-    await warmed();
-    for (const t of pics) { if (dead || swing > 0) return; if (t.image) renderer.initTexture(t); await rest(); }
+    await prepare();
     if (await busy()) return;
     parts.lid.visible = parts.base.visible = laptop.visible = true;
     // the first drawing gets it all onto the graphics card, the next ones say how fast this computer is, so the first move is already the right size
@@ -1032,8 +1049,10 @@ export async function createCase(o: Options): Promise<Engine> {
     open() {
       if (stage !== "closed") return;
       go("opening");
-      inside.then(() => {
+      inside.then(async () => {
         if (!ready) moveIn();
+        await prepare();
+        if (dead) return;
         laptop.visible = true;
         tween(portrait ? 1.8 : 2.4, (k) => {
           turn = portrait ? 1 : ease(part(k, 0, 0.56));
@@ -1173,13 +1192,17 @@ export async function createCase(o: Options): Promise<Engine> {
   }
   const watch = new ResizeObserver(size);
   watch.observe(host);
-  if (o.startOpen) { moveIn(); laptop.visible = true; }
   springs.tag = { obj: parts.tag, base: parts.tag.position.clone(), y: 0, v: 0, to: 0, along: TAG_OUT };
   books.tag = { held: tag, home: new THREE.Vector3(), askew: new THREE.Quaternion(), art: () => tag.ready };
   tag.group.visible = false;
   tag.group.traverse((m) => { m.receiveShadow = false; });
   scene.add(tag.group);
+  if (o.startOpen) { await inside; moveIn(); laptop.visible = true; }
+  arrange();
+  warm();
+  await prepare(); // nothing is shown until all of it can be
   live = true;
+  seen();
   o.onStage(stage);
   size();
   stir("latch", "closed");

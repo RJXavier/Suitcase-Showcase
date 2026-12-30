@@ -21,6 +21,9 @@ import Turner from "./Turner";
 import { layout } from "./layout";
 import { watchGamepad } from "./gamepad";
 
+/** Asked for as soon as the page runs, not when React is done with it. */
+const engineCode = typeof window === "undefined" ? null : import("./engine");
+engineCode?.catch(() => {}); // createCase below says so
 const Library = dynamic(() => import("./Library"), { ssr: false });
 const SEEN = "case-opened", BIG = "case-big", STILL = "case-still";
 const at = (r: Rect) => ({ left: r.x, top: r.y, width: r.w, height: r.h });
@@ -115,9 +118,6 @@ export default function Case({ children }: { children: React.ReactNode }) {
     still.current = kept(STILL) ? kept(STILL) === "1" : matchMedia("(prefers-reduced-motion: reduce)").matches;
     setBig(kept(BIG) === "1");
     setCalm(still.current);
-    const test = document.createElement("canvas").getContext("webgl2");
-    if (!test) { setMode("plain"); return; }
-    test.getExtension("WEBGL_lose_context")?.loseContext();
     const onScreen = (s: Screen | null) => {
       const e = glass.current;
       if (!e) return;
@@ -126,7 +126,7 @@ export default function Case({ children }: { children: React.ReactNode }) {
       if (s && facing) Object.assign(e.style, { width: `${s.w}px`, height: `${s.h}px`, borderRadius: `${s.round}px`, opacity: String(s.on), transform: lay(s) });
     };
     const fail = (err: unknown) => { if (gone) return; console.error(err); setMode("plain"); };
-    import("./engine")
+    engineCode!
       .then((m) => m.createCase({ host: host.current!, startOpen: seen || (out !== null && out !== "tag") || first !== null || near !== null, still: still.current, onStage: setStage, onSpots: setSpots, onScreen, onLook: setLook, onFail: fail, onLost: () => { if (!gone) { setStage(null); setSpots({}); setAgain((n) => n + 1); } } }))
       .then((e) => { if (gone) e.dispose(); else { engine.current = e; steer(); } })
       .catch(fail);
@@ -190,6 +190,7 @@ export default function Case({ children }: { children: React.ReactNode }) {
     button(name, down, pad) {
       const e = engine.current, { stage, book } = now.current;
       if (!e) return;
+      if (down && document.documentElement.classList.contains("texted")) { if (name === "b") setText(false); return; } // the text lies over the case
       if (stage === "reading" && book === "pad") {
         const way = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[name];
         if (way) e.lean("dpad", down ? way[0] : 0, down ? way[1] : 0);

@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { CITIES, CITY, MOVE, ROUTE, SO_FAR, STEPS, dates } from "@/lib/timeline";
 import { makeBook, redrawn, type Held, type Mark, type Piece } from "./book";
+import type { Picture } from "./pictures";
 
 type Pen = CanvasRenderingContext2D;
 const U = 880, V = 1250; // a page, in the units it is drawn in
@@ -43,7 +44,7 @@ export function makePassport(art: THREE.Texture[], still: () => boolean, piece: 
   const shade = STEPS.map(() => 1); // how strongly each bar is inked
   /** Puts fresh ink on a printed page. */
   function onto(t: THREE.Texture) {
-    const print = t.image as HTMLImageElement | undefined, c = document.createElement("canvas");
+    const print = t.image as Picture | undefined, c = document.createElement("canvas");
     c.width = print?.width || 1232;
     c.height = print?.height || 1750;
     const pen = c.getContext("2d")!;

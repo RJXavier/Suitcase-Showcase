@@ -17,7 +17,7 @@ ${KEEP}
 float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 vec3 develop(vec3 c){
   c=clamp((log2(max(c,1e-5))+13.)/18.,0.,1.)*32.;float b=min(floor(c.b),31.);
-  vec2 p=vec2((c.r+.5)/1089.,(c.g+.5)/33.);
+  vec2 p=vec2((c.r+.5)/1089.,1.-(c.g+.5)/33.);
   return mix(texture2D(film,p+vec2(b*33./1089.,0.)).rgb,texture2D(film,p+vec2((b+1.)*33./1089.,0.)).rgb,c.b-b);
 }
 vec4 see(vec2 v){vec4 c=texture2D(t,v);return since<1.?mix(texture2D(was,v),c,since):c;}
@@ -80,8 +80,8 @@ export function makeLens(renderer: THREE.WebGLRenderer, film: THREE.Texture) {
   };
 }
 
-export type Stuff = "cloth" | "knit" | "wool" | "leather" | "wood" | "paint";
-const TILE: Record<Stuff, number> = { cloth: 0.19, knit: 0.175, wool: 0.24, leather: 0.1, wood: 0.62, paint: 0.36 }; // metres
+export type Stuff = "wool" | "leather" | "paint";
+const TILE: Record<Stuff, number> = { wool: 0.24, leather: 0.1, paint: 0.36 }; // metres
 const DARK = "vec3(.30,.23,.22)";
 export type Dress = {
   stuff: Stuff;
@@ -102,10 +102,10 @@ export type Dress = {
  */
 export function dress<M extends THREE.MeshStandardMaterial>(m: M, { stuff, tiles, fine = 1, depth = 1, tone = 1, grain, chips, fuzz = 0, from, keep = { value: 1 } }: Dress): M {
   const before = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m), turn = grain === "y" ? "yxz" : grain === "z" ? "zyx" : "xyz";
-  const side = from === "above" ? 1 : from === "front" ? 2 : 0;
+  const side = from === "above" ? 1 : from === "front" ? 2 : 0, tile = tiles[stuff], wear = tiles.paint;
   m.onBeforeCompile = (s, r) => {
     before.call(m, s, r);
-    Object.assign(s.uniforms, { uTile: { value: tiles[stuff] }, uWear: { value: tiles.paint }, uStuff: { value: new THREE.Vector4(depth, fine / TILE[stuff], tone, fuzz) }, uChips: { value: new THREE.Color(chips ?? "#000") } });
+    Object.assign(s.uniforms, { uTile: { value: tile }, uWear: { value: wear }, uStuff: { value: new THREE.Vector4(depth, fine / TILE[stuff], tone, fuzz) }, uChips: { value: new THREE.Color(chips ?? "#000") } });
     s.vertexShader = "varying vec3 vAtP,vAtN;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvAtP=position;vAtN=normal;");
     s.fragmentShader = "varying vec3 vAtP,vAtN;uniform sampler2D uTile,uWear;uniform vec4 uStuff;uniform vec3 uChips;uniform mat3 normalMatrix;\n" + s.fragmentShader
       .replace("#include <color_fragment>", `
@@ -117,7 +117,7 @@ export function dress<M extends THREE.MeshStandardMaterial>(m: M, { stuff, tiles
       ${side ? `vec3 tA=texture2D(uTile,atP.${from === "above" ? "xz" : "xy"}).rgb;float stuffTone=tA.b;` : `vec3 tW=atN*atN*atN*atN;tW/=tW.x+tW.y+tW.z;
       vec3 tA=texture2D(uTile,atP.zy+.37).rgb,tB=texture2D(uTile,atP.xz).rgb,tC=texture2D(uTile,atP.xy+.71).rgb;float stuffTone=tA.b*tW.x+tB.b*tW.y+tC.b*tW.z;`}
       float old=texture2D(uWear,vAtP.xz*.83+vAtP.yy*vec2(.61,.47)+piece.b).b;
-      diffuseColor.rgb*=max(.12,1.+(stuffTone-.5)*2.*uStuff.z)*(1.+(old-.5)*.5)*mix(.86,1.12,${stuff === "wood" ? "fract(piece.b*7.3)" : ".5"});
+      diffuseColor.rgb*=max(.12,1.+(stuffTone-.5)*2.*uStuff.z)*(1.+(old-.5)*.5)*.99;
       float corner=smoothstep(.08,.92,piece.r+(old-.5)*.35);
       diffuseColor.rgb*=mix(${DARK},vec3(1.),corner);
       ${chips ? "diffuseColor.rgb=mix(diffuseColor.rgb,uChips,smoothstep(.40,.62,piece.g*.62+(stuffTone-.5)*.9+(old-.5)*.9)*.72);" : ""}`)
@@ -129,16 +129,16 @@ export function dress<M extends THREE.MeshStandardMaterial>(m: M, { stuff, tiles
       .replace("#include <aomap_fragment>", "#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=mix(.25,1.,piece.r);reflectedLight.indirectSpecular*=piece.r*piece.r;")
       .replace("#include <opaque_fragment>", `${fuzz ? "outgoingLight*=1.+uStuff.w*pow(1.-saturate(dot(normal,normalize(vViewPosition))),2.2);" : ""}\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `${key()}dress${turn}${side}${chips ? "c" : ""}${fuzz ? "f" : ""}${stuff === "wood" ? "w" : ""}`;
+  m.customProgramCacheKey = () => `${key()}dress${turn}${side}${chips ? "c" : ""}${fuzz ? "f" : ""}`;
   return keepable(m, keep);
 }
 
 /** Paper that has been handled: fibres, a few faint stains, and edges gone brown. `size` is one sheet, in metres. */
 export function aged<M extends THREE.MeshStandardMaterial>(m: M, tiles: Record<Stuff, THREE.Texture>, size: [number, number], worn = 1): M {
-  const before = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m);
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m), fibre = tiles.wool, stain = tiles.paint;
   m.onBeforeCompile = (s, r) => {
     before.call(m, s, r);
-    Object.assign(s.uniforms, { uFibre: { value: tiles.wool }, uStain: { value: tiles.paint }, uSheet: { value: new THREE.Vector2(...size) }, uWorn: { value: worn } });
+    Object.assign(s.uniforms, { uFibre: { value: fibre }, uStain: { value: stain }, uSheet: { value: new THREE.Vector2(...size) }, uWorn: { value: worn } });
     s.vertexShader = "varying vec2 vOn;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvOn=position.xz;");
     s.fragmentShader = "varying vec2 vOn;uniform sampler2D uFibre,uStain;uniform vec2 uSheet;uniform float uWorn;uniform mat3 normalMatrix;\n" + s.fragmentShader
       .replace("#include <color_fragment>", `#include <color_fragment>

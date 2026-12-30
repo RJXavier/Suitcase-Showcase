@@ -219,8 +219,12 @@ export async function makeNotebook(still: () => boolean, piece: Piece): Promise<
   await document.fonts.load(`400 60px ${hand.split(",")[0]}`).catch(() => {});
 
   const mat = (map: THREE.Texture | null, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ map, roughness: 0.9, envMapIntensity: 0.55, ...extra });
+  const breath = () => new Promise((ok) => setTimeout(ok, 12)); // drawn a few at a time, so the page never stops answering
+  const drawn: THREE.Texture[] = [];
+  for (let s = 0; s < NOTEBOOK.length; s++) { drawn.push(heading(s)); await breath(); drawn.push(also(s)); await breath(); }
   const tally = makeTally(still);
-  const pages = [...NOTEBOOK.flatMap((_, s) => [heading(s), also(s)]), tally.left, tally.right].map((t) => mat(t, { vertexColors: true }));
+  await breath();
+  const pages = [...drawn, tally.left, tally.right].map((t) => mat(t, { vertexColors: true }));
   pages.slice(-2).forEach(redrawn);
   const book = makeBook({ w: W, h: H, pw: PW, ph: PH, cover: 0.0042, block: 0.0103, corner: 0.006, tilt: 5, gap: 0.0021, fold: 0.008, bend: 0.9, pieces: { base: [piece("nbBase")], cover: [piece("nbCover")], spine: piece("nbSpine") }, pages });
   const { group, point } = book;
@@ -232,17 +236,19 @@ export async function makeNotebook(still: () => boolean, piece: Piece): Promise<
   const loose = (m: THREE.Material | THREE.Material[]) => { const o = book.add(group, slip(), m); o.frustumCulled = false; return o; };
 
   type Slip = { s: number; i: number; n: Note; k: number; from: number; to: number; t: number; x: number; z: number; size: number; r: number; lift: number; mesh: THREE.Mesh; shade: THREE.Mesh; dim: THREE.MeshBasicMaterial; back: THREE.MeshStandardMaterial };
-  const slips: Slip[] = NOTEBOOK.flatMap((sec, s) => {
+  const slips: Slip[] = [];
+  for (const [s, sec] of NOTEBOOK.entries()) {
+    await breath();
     const rows = Math.ceil(sec.notes.length / 2), size = rows > 3 ? 0.0335 : 0.0405, step = (PH - 0.0275) / rows;
-    return sec.notes.map((n, i) => {
+    slips.push(...sec.notes.map((n, i) => {
       const back = own(mat(null, { color: n.colour })), dim = own(new THREE.MeshBasicMaterial({ map: blot, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false }));
       const mesh = loose([own(mat(frontOf(n, i))), back]), shade = loose([dim, dim]);
       return { s, i, n, k: 0, from: 0, to: 0, t: 1, x: PW * (i % 2 ? 0.735 : 0.275) + (seeded(i + s * 9) - 0.5) * 0.004, z: 0.0255 + step * (Math.floor(i / 2) + 0.5) + (seeded(i * 3 + s) - 0.5) * 0.002, size, r: (seeded(i * 7 + s * 3 + 1) - 0.5) * 0.13, lift: 0, mesh, shade, dim, back };
-    });
-  });
+    }));
+  }
   const inkBack = (p: Slip) => { if (!p.back.map) { p.back.map = backOf(p.n); p.back.color.set("#fff"); p.back.needsUpdate = true; } };
   const picked = NOTEBOOK.map(() => 0); // the note turned over in each section
-  for (const p of slips) if (p.i === 0) { p.k = p.from = p.to = 1; inkBack(p); }
+  for (const p of slips) if (p.i === 0) { p.k = p.from = p.to = 1; inkBack(p); await breath(); }
 
   const tabs = TABS.map((_, s) => { const m = own(mat(tabOf(s))); return { s, z: PH / 2 + [-0.061, -0.0205, 0.02, 0.0605][s], mesh: loose([m, m]) }; });
 
